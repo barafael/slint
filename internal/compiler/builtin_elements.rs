@@ -1270,6 +1270,11 @@ fn build(l: &mut Loader) {
         /// The maximum number of lines to display. Wrapped lines count towards the limit.
         /// Values less than or equal to zero don't limit the number of lines.
         @since("1.18") in property <int> max-lines;
+        /// The line height as a unitless factor (or a percentage: `150%` equals `1.5`) applied to
+        /// the font's natural line height, as for `Text`: `1` keeps the natural line height,
+        /// larger values spread the lines apart, smaller values pull them together, and `0`
+        /// collapses them onto each other. Negative or non-numeric values behave like `1`.
+        @since("1.20") in property <float> line-height-factor: 1;
         /// The styled text rendered, using CommonMark markup with additional HTML tags for styling.
         in property <styled-text> text;
         /// The vertical alignment of the text.
