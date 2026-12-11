@@ -858,9 +858,9 @@ impl WinitWindowAdapter {
             #[cfg(enable_accesskit)]
             accesskit_adapter: crate::accesskit::AccessKitAdapter::new(
                 self.self_weak.clone(),
-                active_event_loop,
-                &winit_window,
+                &*winit_window,
                 self.shared_backend_data.event_loop_proxy.clone(),
+                self.shared_backend_data.event_queue.clone(),
             )
             .into(),
             #[cfg(muda)]
