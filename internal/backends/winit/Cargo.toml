@@ -80,9 +80,7 @@ renderer-software = [
   "i-slint-renderer-software/std",
   "dep:bytemuck",
 ]
-# accesskit_winit is disabled until it supports winit 0.31, see enable_accesskit in build.rs
-# accessibility = ["dep:accesskit", "dep:accesskit_winit", "i-slint-core/accessibility-text"]
-accessibility = ["dep:accesskit", "i-slint-core/accessibility-text"]
+accessibility = ["dep:accesskit", "dep:accesskit_xplat", "i-slint-core/accessibility-text"]
 raw-window-handle-06 = ["i-slint-core/raw-window-handle-06"]
 unstable-wgpu-30 = ["i-slint-core/unstable-wgpu-30", "i-slint-renderer-skia?/unstable-wgpu-30"]
 unstable-wgpu-31 = [
@@ -136,7 +134,8 @@ glutin = { workspace = true, optional = true, default-features = false, features
 glutin-winit = { workspace = true, optional = true, default-features = false, features = ["egl", "wgl"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 accesskit = { version = "0.25", optional = true }
-# accesskit_winit = { version = "0.34", optional = true, default-features = false, features = ["accesskit_unix", "async-io", "rwh_06"] }
+# TODO: go back to accesskit_winit once winit 0.31 is released and accesskit_winit supports it (#15471).
+accesskit_xplat = { version = "0.2.2", optional = true, default-features = false, features = ["accesskit_unix", "async-io"] }
 # The browser decodes images on the web; decode with the image and resvg crates elsewhere.
 i-slint-core = { workspace = true, features = ["image-decoders", "svg"] }
 # For encoding drag-and-drop image payloads
