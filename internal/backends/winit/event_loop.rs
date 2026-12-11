@@ -30,7 +30,7 @@ pub enum CustomEvent {
     /// Emitted from quit_event_loop with the current event loop generation
     Exit(usize),
     #[cfg(enable_accesskit)]
-    Accesskit(accesskit_winit::Event),
+    Accesskit(winit::window::WindowId, accesskit_xplat::WindowEvent),
     #[cfg(muda)]
     Muda(muda::MenuEvent),
 }
@@ -42,7 +42,7 @@ impl std::fmt::Debug for CustomEvent {
             Self::UserEventWithEventLoop(_) => write!(f, "UserEventWithEventLoop"),
             Self::Exit(_) => write!(f, "Exit"),
             #[cfg(enable_accesskit)]
-            Self::Accesskit(a) => write!(f, "AccessKit({a:?})"),
+            Self::Accesskit(window_id, e) => write!(f, "AccessKit({window_id:?}, {e:?})"),
             #[cfg(muda)]
             Self::Muda(e) => write!(f, "Muda({e:?})"),
         }
@@ -221,7 +221,7 @@ impl winit::application::ApplicationHandler for EventLoopState {
                     // else ignore the event, since it's from a previous run of the event loop
                 }
                 #[cfg(enable_accesskit)]
-                CustomEvent::Accesskit(accesskit_winit::Event { window_id, window_event }) => {
+                CustomEvent::Accesskit(window_id, window_event) => {
                     if let Some(window) = self.shared_backend_data.window_by_id(window_id) {
                         let deferred_action = window
                             .accesskit_adapter()
