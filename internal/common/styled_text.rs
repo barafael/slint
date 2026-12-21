@@ -429,10 +429,11 @@ pub fn parse_interpolated<S: AsRef<[StyledTextParagraph]>>(
             pulldown_cmark::Event::Start(tag) => {
                 let style = match tag {
                     pulldown_cmark::Tag::Paragraph => {
-                        // `- > q` keeps the bullet on the line of its quote.
+                        // `- > q` keeps the bullet on the line of its quote. In a loose list, the item's text
+                        // comes in a paragraph, which continues the bullet's line too.
                         if let Some(paragraph) = current_paragraph
                             .as_mut()
-                            .filter(|p| follows_item_marker && quote_depth > p.quote_depth)
+                            .filter(|p| follows_item_marker && quote_depth >= p.quote_depth)
                         {
                             paragraph.quote_depth = quote_depth;
                             continue;
@@ -898,6 +899,80 @@ fn markdown_style_across_line_break() {
 
 #[cfg(feature = "markdown")]
 #[test]
+fn markdown_loose_list() {
+    // In a loose list (items apart by blank lines), each item's text is in a paragraph of its
+    // own. Its first paragraph goes on the bullet's line, as in a tight list.
+    assert_eq!(
+        assert_no_errors(parse_interpolated::<&[_]>("- a\n\n- **b**", &[])),
+        [
+            StyledTextParagraph {
+                text: "• a".into(),
+                formatting: Vec::new(),
+                links: Vec::new(),
+                quote_depth: 0
+            },
+            StyledTextParagraph {
+                text: "• b".into(),
+                formatting: alloc::vec![FormattedSpan { range: 4..5, style: Style::Strong }],
+                links: Vec::new(),
+                quote_depth: 0
+            }
+        ]
+    );
+
+    assert_eq!(
+        assert_no_errors(parse_interpolated::<&[_]>("1. a\n\n2. b\n\n   - c\n\n   - d", &[])),
+        [
+            StyledTextParagraph {
+                text: "1. a".into(),
+                formatting: Vec::new(),
+                links: Vec::new(),
+                quote_depth: 0
+            },
+            StyledTextParagraph {
+                text: "2. b".into(),
+                formatting: Vec::new(),
+                links: Vec::new(),
+                quote_depth: 0
+            },
+            StyledTextParagraph {
+                text: "    ◦ c".into(),
+                formatting: Vec::new(),
+                links: Vec::new(),
+                quote_depth: 0
+            },
+            StyledTextParagraph {
+                text: "    ◦ d".into(),
+                formatting: Vec::new(),
+                links: Vec::new(),
+                quote_depth: 0
+            }
+        ]
+    );
+
+    // A later paragraph of the item still starts a line of its own, indented as a line after a
+    // soft break in the item is.
+    assert_eq!(
+        assert_no_errors(parse_interpolated::<&[_]>("- a\n\n  b", &[])),
+        [
+            StyledTextParagraph {
+                text: "• a".into(),
+                formatting: Vec::new(),
+                links: Vec::new(),
+                quote_depth: 0
+            },
+            StyledTextParagraph {
+                text: "b".into(),
+                formatting: Vec::new(),
+                links: Vec::new(),
+                quote_depth: 0
+            }
+        ]
+    );
+}
+
+#[cfg(feature = "markdown")]
+#[test]
 fn markdown_parsing() {
     assert_eq!(
         assert_no_errors(parse_interpolated::<&[_]>("hello *world*", &[])),
@@ -1269,7 +1344,7 @@ fn markdown_block_quotes() {
     expect("- a\n  > b", &[("• a", 0), ("b", 1)]);
     expect("- > q", &[("• q", 1)]);
     expect("- > > q", &[("• q", 2)]);
-    expect("- a\n\n  > b", &[("• ", 0), ("a", 0), ("b", 1)]);
+    expect("- a\n\n  > b", &[("• a", 0), ("b", 1)]);
 
     let deep = alloc::format!("{} deep\n\nafter", ">".repeat(300));
     expect(&deep, &[("deep", u8::MAX), ("after", 0)]);
