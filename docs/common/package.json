@@ -12,14 +12,18 @@
   "dependencies": {
     "@expressive-code/core": "0.44.4",
     "@expressive-code/plugin-line-numbers": "catalog:",
-    "rehype-external-links": "catalog:"
+    "rehype-external-links": "catalog:",
+    "remark-directive": "catalog:",
+    "remark-mdx": "catalog:",
+    "remark-parse": "catalog:",
+    "unified": "catalog:",
+    "unist-util-visit": "catalog:"
   },
   "devDependencies": {
     "@astrojs/starlight": "catalog:",
     "@biomejs/biome": "catalog:",
     "@playwright/test": "catalog:",
     "astro": "catalog:",
-    "playwright-ctrf-json-reporter": "catalog:",
     "starlight-links-validator": "catalog:"
   }
 }

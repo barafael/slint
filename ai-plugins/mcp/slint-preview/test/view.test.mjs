@@ -28,6 +28,8 @@ function startView({
     toolCallError,
     failFirstCallTo,
     callTool = () => ({}),
+    requestAnimationFrame = (callback) => setTimeout(callback, 0),
+    setTimeout = globalThis.setTimeout,
 } = {}) {
     const captures = [];
     let requestedPreviewId;
@@ -192,7 +194,7 @@ function startView({
         setTimeout,
         clearTimeout,
         queueMicrotask,
-        requestAnimationFrame: (callback) => setTimeout(callback, 0),
+        requestAnimationFrame,
         fetch:
             fetch ??
             (async () => ({ json: async () => ({ version: "1.19.0" }) })),
@@ -346,7 +348,7 @@ test("retry replaces a late crash with a new preview and clears the panel", {
                 calls.push(args.source);
                 return { structuredContent: { previewId: "retry-preview" } };
             }
-            if (name === "publish_preview")
+            if (name === "live_preview")
                 return {
                     structuredContent: {
                         previewId: "retry-preview",
@@ -419,7 +421,7 @@ test("shows the message of a refused tool call", {
     const view = startView({
         toolCallError: {
             code: -32000,
-            message: "Tool 'publish_preview_capture' is not permitted",
+            message: "Tool 'live_preview_capture' is not permitted",
         },
     });
     await view.preview();
@@ -428,8 +430,26 @@ test("shows the message of a refused tool call", {
     }
     assert.equal(
         view.status.textContent,
-        "Couldn't capture the preview: Tool 'publish_preview_capture' is not permitted",
+        "Couldn't capture the preview: Tool 'live_preview_capture' is not permitted",
     );
+});
+
+// Browsers run no animation frames in a hidden page or an off-screen iframe, so Slint can't draw there.
+// The view's timers fire at once, so the preview would be ready early if it waited for one instead of a frame.
+test("isn't ready before the browser draws the preview", { timeout: 3000 }, async () => {
+    const frames = [];
+    let hidden = true;
+    const view = startView({
+        requestAnimationFrame: (callback) => hidden ? frames.push(callback) : setTimeout(callback, 0),
+        setTimeout: (callback) => setTimeout(callback, 0),
+    });
+    await view.preview();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(view.captures.length, 0);
+
+    hidden = false;
+    for (const callback of frames) callback();
+    assert.equal((await view.captured).png, "cGl4ZWxz");
 });
 
 test("keeps answering capture requests after a poll fails", {

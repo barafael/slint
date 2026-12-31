@@ -26,11 +26,10 @@
       "type": "http",
       "url": "https://docs.slint.dev/mcp"
     },
-    "slint-preview": {
+    "preview": {
       "command": "node",
       "args": [
-        "${CLAUDE_PLUGIN_ROOT}/slint-preview/server.mjs",
-        "--headless"
+        "${CLAUDE_PLUGIN_ROOT}/slint-preview/server.mjs"
       ]
     }
   },

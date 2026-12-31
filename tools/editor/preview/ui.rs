@@ -70,7 +70,12 @@ pub mod search_model;
 use slint_editor::component_support::{element_library, recent_fills};
 pub use slint_editor::ui::*;
 
-pub type PropertyDeclarations = HashMap<SmolStr, PropertyDeclaration>;
+pub struct InspectorProperty {
+    pub ty: langtype::Type,
+    pub declaration: PropertyDeclaration,
+}
+
+pub type InspectorProperties = HashMap<SmolStr, InspectorProperty>;
 
 pub fn create_ui() -> Result<EditorUi, PlatformError> {
     let ui = EditorUi::new()?;
@@ -302,6 +307,7 @@ pub fn initialize_editor(
 
         source_property_value(&properties_api, property_name, fallback)
     });
+    properties_api.on_enum_options(enum_options);
     properties_api.on_combo_option_index(combo_option_index);
     properties_api.on_combo_option_values(|options| {
         Rc::new(slint::MapModel::new(options, |option| option.value)).into()
@@ -1127,6 +1133,20 @@ fn source_property_value_data(
     None
 }
 
+fn enum_options(enum_name: SharedString) -> ModelRc<InspectorComboOption> {
+    let options = i_slint_compiler::typeregister::BUILTIN
+        .enums
+        .all()
+        .filter(|enumeration| enumeration.name == enum_name.as_str())
+        .flat_map(|enumeration| &enumeration.values)
+        .map(|value| {
+            let mut label = value.replace('-', " ");
+            label[..1].make_ascii_uppercase();
+            InspectorComboOption { value: value.as_str().into(), label: label.into() }
+        });
+    Rc::new(options.collect::<VecModel<_>>()).into()
+}
+
 fn combo_option_index(value: SharedString, options: ModelRc<InspectorComboOption>) -> i32 {
     let value = match value.split_once('.') {
         Some((enum_name, member)) if enum_name.starts_with(|c: char| c.is_ascii_uppercase()) => {
@@ -1515,9 +1535,9 @@ pub fn ui_set_properties(
     window: &slint::Window,
     document_cache: &i_slint_editor_preview::DocumentCache,
     properties: Option<properties::QueryPropertyResponse>,
-) -> PropertyDeclarations {
+) -> InspectorProperties {
     let win = i_slint_core::window::WindowInner::from_pub(window).window_adapter();
-    let Some((next_element, declarations, next_model)) =
+    let Some((next_element, inspector_properties, next_model)) =
         property_view::map_properties_to_ui(document_cache, properties, &win)
     else {
         properties_api.set_properties(ModelRc::default());
@@ -1544,7 +1564,7 @@ pub fn ui_set_properties(
     }
     api.set_current_element(next_element);
 
-    declarations
+    inspector_properties
 }
 
 #[cfg(test)]
@@ -3824,6 +3844,7 @@ mod tests {
             }]))
             .into()
         });
+        properties_api.on_enum_options(super::enum_options);
         properties_api.on_combo_option_index(super::combo_option_index);
         properties_api.on_source_property_value_data(|name, fallback| match name.as_str() {
             "horizontal-alignment" => alignment(&name, "start"),

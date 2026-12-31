@@ -43,6 +43,9 @@ pub enum MouseEvent {
         touch_finger_id: i32,
         /// Original sample time on the animation clock, independent of event delivery.
         event_time: Option<crate::animations::Instant>,
+        /// True when this press is the click that activated the window
+        /// (macOS "first mouse"). Always false on other platforms.
+        is_activation_click: bool,
     },
     /// The mouse or finger was released
     Released {
@@ -56,6 +59,9 @@ pub enum MouseEvent {
         touch_finger_id: i32,
         /// Original sample time on the animation clock, independent of event delivery.
         event_time: Option<crate::animations::Instant>,
+        /// True when this release belongs to the click that activated the
+        /// window (macOS "first mouse"). Always false on other platforms.
+        is_activation_click: bool,
     },
     /// The position of the pointer has changed
     Moved {
@@ -78,6 +84,8 @@ pub enum MouseEvent {
         delta_y: Coord,
         /// The gesture phase reported for the wheel event.
         phase: TouchPhase,
+        /// Original sample time on the animation clock, independent of event delivery.
+        event_time: Option<crate::animations::Instant>,
     },
     /// The mouse is being dragged over this item.
     /// [`InputEventResult::EventIgnored`] means that the item does not handle the drag operation
@@ -132,6 +140,16 @@ impl MouseEvent {
     pub fn is_from_touch(&self) -> bool {
         // touch events carry the finger id + 1, events from a mouse carry 0
         self.touch_finger_id() != 0
+    }
+
+    /// Whether this press or release belongs to the click that activated the
+    /// window (macOS "first mouse"). Always false for other event kinds.
+    pub fn is_activation_click(&self) -> bool {
+        match self {
+            MouseEvent::Pressed { is_activation_click, .. } => *is_activation_click,
+            MouseEvent::Released { is_activation_click, .. } => *is_activation_click,
+            _ => false,
+        }
     }
 
     /// The position of the cursor for this event, if any
@@ -240,6 +258,7 @@ pub enum BackendMouseEvent {
         button: PointerEventButton,
         click_count: u8,
         touch_finger_id: i32,
+        is_activation_click: bool,
     },
     /// The mouse or finger was released
     Released {
@@ -247,6 +266,7 @@ pub enum BackendMouseEvent {
         button: PointerEventButton,
         click_count: u8,
         touch_finger_id: i32,
+        is_activation_click: bool,
     },
     /// The position of the pointer has changed.
     Moved { position: LogicalPoint, touch_finger_id: i32 },
@@ -260,23 +280,49 @@ pub enum BackendMouseEvent {
     Exit,
 }
 
-impl From<BackendMouseEvent> for MouseEvent {
-    fn from(event: BackendMouseEvent) -> Self {
+impl MouseEvent {
+    /// The event a backend delivered, sampled at `event_time` if the backend knows it.
+    pub fn from_backend(
+        event: BackendMouseEvent,
+        event_time: Option<crate::animations::Instant>,
+    ) -> Self {
         match event {
-            BackendMouseEvent::Pressed { position, button, click_count, touch_finger_id } => {
-                Self::Pressed { position, button, click_count, touch_finger_id, event_time: None }
-            }
-            BackendMouseEvent::Released { position, button, click_count, touch_finger_id } => {
-                Self::Released { position, button, click_count, touch_finger_id, event_time: None }
-            }
+            BackendMouseEvent::Pressed {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                is_activation_click,
+            } => Self::Pressed {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+            },
+            BackendMouseEvent::Released {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                is_activation_click,
+            } => Self::Released {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+            },
             BackendMouseEvent::Moved { position, touch_finger_id } => Self::Moved {
                 position,
                 touch_finger_id,
-                event_time: None,
+                event_time,
                 history: TouchHistory { history: Default::default() },
             },
             BackendMouseEvent::Wheel { position, delta_x, delta_y, phase } => {
-                Self::Wheel { position, delta_x, delta_y, phase }
+                Self::Wheel { position, delta_x, delta_y, phase, event_time }
             }
             BackendMouseEvent::PinchGesture { position, delta, phase } => {
                 Self::PinchGesture { position, delta, phase }
@@ -987,6 +1033,45 @@ impl Keys {
         let first_char = key_str.chars().next();
 
         if let Some(first_char) = first_char {
+            // Labels follow Qt's QKeySequence::NativeText, except Enter on Windows.
+            if crate::is_apple_platform() {
+                match first_char {
+                    key_codes::Escape => return "⎋".into(),
+                    key_codes::Delete => return "⌦".into(),
+                    key_codes::Backspace => return "⌫".into(),
+                    key_codes::Return => return "↩".into(),
+                    key_codes::Tab => return "⇥".into(),
+                    key_codes::Backtab => return "⇤".into(),
+                    key_codes::UpArrow => return "↑".into(),
+                    key_codes::DownArrow => return "↓".into(),
+                    key_codes::LeftArrow => return "←".into(),
+                    key_codes::RightArrow => return "→".into(),
+                    key_codes::PageUp => return "⇞".into(),
+                    key_codes::PageDown => return "⇟".into(),
+                    key_codes::Home => return "↖".into(),
+                    key_codes::End => return "↘".into(),
+                    _ => {}
+                }
+            } else {
+                match first_char {
+                    key_codes::Escape => return "Esc".into(),
+                    key_codes::Delete => return "Del".into(),
+                    key_codes::Insert => return "Ins".into(),
+                    key_codes::Return
+                        if crate::detect_operating_system() == OperatingSystemType::Windows =>
+                    {
+                        return "Enter".into();
+                    }
+                    key_codes::UpArrow => return "Up".into(),
+                    key_codes::DownArrow => return "Down".into(),
+                    key_codes::LeftArrow => return "Left".into(),
+                    key_codes::RightArrow => return "Right".into(),
+                    key_codes::PageUp => return "PgUp".into(),
+                    key_codes::PageDown => return "PgDown".into(),
+                    _ => {}
+                }
+            }
+
             macro_rules! check_special_key {
                 ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($qt:ident)|* # $($winit:ident $(($_pos:ident))?)|* # $($xkb:ident)|*)? ;)*) => {
                     match first_char {
@@ -1056,8 +1141,8 @@ impl Display for Keys {
         } else {
             let separator = "+";
 
-            // TODO: These should probably be translated, but better to have at least
-            // platform-local names than nothing.
+            // TODO: Translate these and the key labels from `format_key_for_display`,
+            // once Slint has translations for strings in Rust.
             let (ctrl_str, alt_str, shift_str, meta_str) =
                 if crate::detect_operating_system() == OperatingSystemType::Windows {
                     ("Ctrl", "Alt", "Shift", "Win")
@@ -1169,6 +1254,16 @@ pub struct InternalKeyEvent {
 }
 
 impl InternalKeyEvent {
+    /// Returns true if this is the key that opens the context menu.
+    pub(crate) fn is_menu_key(&self) -> bool {
+        let text = &self.key_event.text;
+        // Windows maps Shift + F10 to open the context menu
+        text.contains(key_codes::Menu)
+            || (cfg!(target_os = "windows")
+                && text.contains(key_codes::F10)
+                && self.key_event.modifiers.shift)
+    }
+
     /// If a shortcut was pressed, this function returns `Some(StandardShortcut)`.
     /// Otherwise it returns None.
     pub fn shortcut(&self) -> Option<StandardShortcut> {
@@ -1505,7 +1600,14 @@ impl ClickState {
     /// come from the same clock, which only the context can name.
     pub fn check_repeat(&self, mouse_event: MouseEvent, ctx: &crate::SlintContext) -> MouseEvent {
         match mouse_event {
-            MouseEvent::Pressed { position, button, touch_finger_id, event_time, .. } => {
+            MouseEvent::Pressed {
+                position,
+                button,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+                ..
+            } => {
                 self.last_press_position.set(position);
                 self.pressed.set(true);
                 let instant_now = crate::animations::Instant::now(ctx);
@@ -1531,9 +1633,17 @@ impl ClickState {
                     click_count: self.click_count.get(),
                     touch_finger_id,
                     event_time,
+                    is_activation_click,
                 };
             }
-            MouseEvent::Released { position, button, touch_finger_id, event_time, .. } => {
+            MouseEvent::Released {
+                position,
+                button,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+                ..
+            } => {
                 self.pressed.set(false);
                 return MouseEvent::Released {
                     position,
@@ -1541,6 +1651,7 @@ impl ClickState {
                     click_count: self.click_count.get(),
                     touch_finger_id,
                     event_time,
+                    is_activation_click,
                 };
             }
             // A cancelled press doesn't count towards a double click.
@@ -2611,6 +2722,7 @@ impl TouchState {
                 click_count: 0,
                 touch_finger_id: id + 1,
                 event_time: None,
+                is_activation_click: false,
             });
         } else if total == 2 {
             // Second finger: transition Idle → TwoFingersDown.
@@ -2639,6 +2751,7 @@ impl TouchState {
                 click_count: 0,
                 touch_finger_id: id + 1,
                 event_time: None,
+                is_activation_click: false,
             });
         }
         // 3+ fingers: tracked in active_touches but ignored for gesture.
@@ -2775,6 +2888,7 @@ impl TouchState {
                             click_count: 0,
                             touch_finger_id: id + 1,
                             event_time: None,
+                            is_activation_click: false,
                         });
                     }
                     events.push(MouseEvent::Exit);
@@ -2792,6 +2906,7 @@ impl TouchState {
                             click_count: 0,
                             touch_finger_id: remaining.id + 1,
                             event_time: None,
+                            is_activation_click: false,
                         });
                     } else {
                         self.primary_touch_id = None;
@@ -2837,6 +2952,7 @@ impl TouchState {
                         click_count: 0,
                         touch_finger_id: rid + 1,
                         event_time: None,
+                        is_activation_click: false,
                     });
                 } else {
                     events.push(MouseEvent::Exit);
@@ -3375,9 +3491,9 @@ mod tests {
                 KeyboardModifiers { alt: false, control: true, shift: true, meta: false },
                 false,
                 false,
-                "⇧⌘Escape",
-                "Ctrl+Shift+Escape",
-                "Ctrl+Shift+Escape",
+                "⇧⌘⎋",
+                "Ctrl+Shift+Esc",
+                "Ctrl+Shift+Esc",
             ),
             (
                 "+",
@@ -3411,8 +3527,8 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
-                "Return",
-                "Return",
+                "↩",
+                "Enter",
                 "Return",
             ),
             (
@@ -3420,7 +3536,7 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
-                "Tab",
+                "⇥",
                 "Tab",
                 "Tab",
             ),
@@ -3438,9 +3554,54 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
+                "⌫",
                 "Backspace",
                 "Backspace",
-                "Backspace",
+            ),
+            (
+                "\u{0019}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⇤",
+                "Backtab",
+                "Backtab",
+            ),
+            (
+                "\u{F700}",
+                KeyboardModifiers { alt: true, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⌥↑",
+                "Alt+Up",
+                "Alt+Up",
+            ),
+            (
+                "\u{F72D}",
+                KeyboardModifiers { alt: false, control: true, shift: false, meta: false },
+                false,
+                false,
+                "⌘⇟",
+                "Ctrl+PgDown",
+                "Ctrl+PgDown",
+            ),
+            (
+                "\u{007f}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⌦",
+                "Del",
+                "Del",
+            ),
+            (
+                "\u{F72B}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "↘",
+                "End",
+                "End",
             ),
         ];
 

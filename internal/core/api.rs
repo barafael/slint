@@ -393,8 +393,7 @@ impl core::fmt::Display for SetRenderingNotifierError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for SetRenderingNotifierError {}
+impl core::error::Error for SetRenderingNotifierError {}
 
 #[cfg(feature = "raw-window-handle-06")]
 #[derive(Clone)]
@@ -732,6 +731,8 @@ impl Window {
                     click_count: 0,
                     touch_finger_id: 0,
                     event_time: None,
+                    // The public platform API cannot report activation clicks yet.
+                    is_activation_click: false,
                 })
                 .into(),
             crate::platform::WindowEvent::PointerReleased { position, button } => self
@@ -742,6 +743,7 @@ impl Window {
                     click_count: 0,
                     touch_finger_id: 0,
                     event_time: None,
+                    is_activation_click: false,
                 })
                 .into(),
             crate::platform::WindowEvent::PointerMoved { position } => {
@@ -762,6 +764,7 @@ impl Window {
                     delta_x: delta_x as _,
                     delta_y: delta_y as _,
                     phase: TouchPhase::Cancelled,
+                    event_time: None,
                 })
                 .into(),
             crate::platform::WindowEvent::PointerExited => {
@@ -831,13 +834,15 @@ impl Window {
                 WindowEventDispatchResult::Accepted
             }
             crate::platform::WindowEvent::Internal(event) => match event.into_inner() {
-                crate::platform::InternalEvent::Mouse(BackendMouseEvent::Exit) => {
+                crate::platform::InternalEvent::Mouse {
+                    event: BackendMouseEvent::Exit, ..
+                } => {
                     // Teardown event, always accepted like `WindowEvent::PointerExited`.
                     self.0.process_mouse_input(MouseEvent::Exit);
                     WindowEventDispatchResult::Accepted
                 }
-                crate::platform::InternalEvent::Mouse(event) => {
-                    self.0.process_mouse_input(event.into()).into()
+                crate::platform::InternalEvent::Mouse { event, event_time } => {
+                    self.0.process_mouse_input(MouseEvent::from_backend(event, event_time)).into()
                 }
                 crate::platform::InternalEvent::Key(event) => {
                     self.0.process_key_input(event).into()
@@ -1405,8 +1410,7 @@ impl core::fmt::Display for EventLoopError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for EventLoopError {}
+impl core::error::Error for EventLoopError {}
 
 /// The platform encountered a fatal error.
 ///
@@ -1490,16 +1494,14 @@ impl From<&str> for PlatformError {
     }
 }
 
-#[cfg(feature = "std")]
-impl From<Box<dyn std::error::Error + Send + Sync>> for PlatformError {
-    fn from(error: Box<dyn std::error::Error + Send + Sync>) -> Self {
+impl From<Box<dyn core::error::Error + Send + Sync>> for PlatformError {
+    fn from(error: Box<dyn core::error::Error + Send + Sync>) -> Self {
         Self::OtherError(error)
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for PlatformError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl core::error::Error for PlatformError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             PlatformError::OtherError(err) => Some(err.as_ref()),
             _ => None,
@@ -1508,9 +1510,8 @@ impl std::error::Error for PlatformError {
 }
 
 #[test]
-#[cfg(feature = "std")]
 fn error_is_send() {
-    let _: Box<dyn std::error::Error + Send + Sync + 'static> = PlatformError::NoPlatform.into();
+    let _: Box<dyn core::error::Error + Send + Sync + 'static> = PlatformError::NoPlatform.into();
 }
 
 /// Sets the application id for use on Wayland or X11 with [xdg](https://specifications.freedesktop.org/desktop-entry-spec/latest/)
